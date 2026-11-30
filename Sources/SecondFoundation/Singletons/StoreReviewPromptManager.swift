@@ -11,7 +11,7 @@ import SwiftUI
 #if os(iOS) || os(macOS)
 
 public extension EnvironmentValues {
-    @Entry var reviewPromptManager: StoreReviewPromptManager = StoreReviewPromptManager(promptThreshold: 100)
+    @Entry var reviewPromptManager: StoreReviewPromptManager = .shared
 }
 
 
@@ -33,83 +33,78 @@ public struct StoreReviewPromptEvent: Sendable {
 }
 
 
-@available(macOS 12, iOS 15, *)
-@MainActor
-public final class StoreReviewPromptManager {
+public final class StoreReviewPromptManager: Sendable {
     
     // MARK: Public
     
-    public typealias KarmaClosure = (Int) -> Void
-    public typealias LastPromptVersionClosure = (String?, Int) -> Void
+    public typealias KarmaClosure = @Sendable (Int) -> Void
+    public typealias LastPromptVersionClosure = @Sendable (String?, Int) -> Void
+    
+    public var karma: Int {
+        userDefaults.integer(forKey: .reviewPromptKarma)
+    }
     
     public var promptPending: Bool {
-        if let appVersion = appInfo?.version {
+        if let appVersion {
             return karma >= promptThreshold && lastPromptVersion != appVersion
         } else {
             return karma >= promptThreshold
         }
     }
     
-    // MARK: Public private(set)
-    
-    @AppStorage(.reviewPromptKarma) public private(set) var karma = 0 {
-        didSet {
-            karmaChangeAction?(karma)
-        }
-    }
-    
     // MARK: Internal
     
-    @AppStorage(.lastVersionPromptedForStoreReview) var lastPromptVersion: String?
+    static let shared = StoreReviewPromptManager(promptThreshold: 100)
+    
+    var lastPromptVersion: String? {
+        userDefaults.string(forKey: .lastVersionPromptedForStoreReview)
+    }
     
     let promptThreshold: UInt
     
     // MARK: Private
     
-    private let appInfo = AppInfo()
+    private let appVersion = AppInfo()?.version
     private let autoPrompt: Bool
+    private let karmaChangeAction: KarmaClosure?
     private let log = Logger(subsystem: "io.hiddenspectrum.secondfoundation", category: "StoreReviewPromptManager")
+    private let willPromptForReviewAction: LastPromptVersionClosure?
     
-    private var karmaChangeAction: KarmaClosure?
-    private var willPromptForReviewAction: LastPromptVersionClosure?
+    private var userDefaults: UserDefaults {
+        .standard
+    }
     
     // MARK: Lifecycle
     
-    nonisolated public init(promptThreshold: UInt, autoPrompt: Bool = true) {
+    public init(
+        promptThreshold: UInt,
+        autoPrompt: Bool = true,
+        onKarmaChange: KarmaClosure? = nil,
+        onWillPromptForReview: LastPromptVersionClosure? = nil
+    ) {
         self.autoPrompt = autoPrompt
+        self.karmaChangeAction = onKarmaChange
         self.promptThreshold = promptThreshold
-    }
-    
-    // MARK: Setup
-    
-    @discardableResult
-    public func onKarmaChange(perform action: KarmaClosure?) -> Self {
-        karmaChangeAction = action
-        return self
-    }
-    
-    @discardableResult
-    public func onWillPromptForReview(perform action: LastPromptVersionClosure?) -> Self {
-        willPromptForReviewAction = action
-        return self
+        self.willPromptForReviewAction = onWillPromptForReview
     }
     
     // MARK: Event logging
     
     public func logPoints(for event: StoreReviewPromptEvent) {
-        karma += event.points
-        log.debug("Store review prompt karma: \(self.karma)")
+        let karma = karma + event.points
+        setKarma(karma)
+        log.debug("Store review prompt karma: \(karma)")
         
         guard karma >= promptThreshold && autoPrompt else {
             return
         }
         
-        if let appVersion = appInfo?.version {
+        if let appVersion {
             if lastPromptVersion != appVersion {
                 promptForStoreReview(delay: event.promptDelayInSeconds)
             } else {
                 log.info("User has already been prompted to review this version, resetting karma")
-                karma = 0
+                setKarma(0)
             }
         } else {
             log.warning("Could not determine app version, user may be prompted to review again for this version")
@@ -120,10 +115,9 @@ public final class StoreReviewPromptManager {
     // MARK: Prompt
     
     public func promptForStoreReview(delay: UInt64 = 0) {
-        let appVersion = appInfo?.version
-        lastPromptVersion = appVersion
+        userDefaults.set(appVersion, forKey: .lastVersionPromptedForStoreReview)
         willPromptForReviewAction?(appVersion, karma)
-        karma = 0
+        setKarma(0)
         
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: delay * 1_000_000_000)
@@ -132,10 +126,16 @@ public final class StoreReviewPromptManager {
     }
     
     public func deferToNextVersion() {
-        let appVersion = appInfo?.version
-        lastPromptVersion = appVersion
-        karma = 0
+        userDefaults.set(appVersion, forKey: .lastVersionPromptedForStoreReview)
+        setKarma(0)
         log.info("Deferred store review prompt to next version")
+    }
+    
+    // MARK: Private
+    
+    private func setKarma(_ karma: Int) {
+        userDefaults.set(karma, forKey: .reviewPromptKarma)
+        karmaChangeAction?(karma)
     }
 }
 

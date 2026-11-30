@@ -7,6 +7,7 @@
 @testable import SecondFoundation
 
 import Foundation
+import os
 import Testing
 
 
@@ -15,6 +16,8 @@ struct StoreReviewPromptManagerTests {
     
     // MARK: Private
     
+    private let promptedKarma = OSAllocatedUnfairLock<Int?>(initialState: nil)
+    private let reportedKarma = OSAllocatedUnfairLock<Int?>(initialState: nil)
     private let reviewPromptManager: StoreReviewPromptManager
     
     // MARK: Lifecycle
@@ -23,7 +26,17 @@ struct StoreReviewPromptManagerTests {
         if let bundleID = Bundle.main.bundleIdentifier {
             UserDefaults.standard.removePersistentDomain(forName: bundleID)
         }
-        reviewPromptManager = StoreReviewPromptManager(promptThreshold: 5)
+        let promptedKarma = promptedKarma
+        let reportedKarma = reportedKarma
+        reviewPromptManager = StoreReviewPromptManager(
+            promptThreshold: 5,
+            onKarmaChange: { karma in
+                reportedKarma.withLock { $0 = karma }
+            },
+            onWillPromptForReview: { _, karma in
+                promptedKarma.withLock { $0 = karma }
+            }
+        )
     }
     
     // MARK: Tests
@@ -35,14 +48,10 @@ struct StoreReviewPromptManagerTests {
     
     @Test("Logging points reports the new karma to the change action")
     func karmaChangeAction() async {
-        var reportedKarma: Int?
-        reviewPromptManager.onKarmaChange { karma in
-            reportedKarma = karma
-        }
-        
         reviewPromptManager.logPoints(for: .init(points: 2))
         
-        #expect(reportedKarma == 2)
+        let karma = reportedKarma.withLock { $0 }
+        #expect(karma == 2)
     }
     
     @Test("Karma accumulates while below the prompt threshold")
@@ -54,14 +63,10 @@ struct StoreReviewPromptManagerTests {
     
     @Test("Reaching the threshold reports karma to the prompt action, then resets karma")
     func promptThresholdReached() async {
-        var promptedKarma: Int?
-        reviewPromptManager.onWillPromptForReview { _, karma in
-            promptedKarma = karma
-        }
-        
         reviewPromptManager.logPoints(for: .init(points: 5))
         
-        #expect(promptedKarma == 5)
+        let karma = promptedKarma.withLock { $0 }
+        #expect(karma == 5)
         #expect(reviewPromptManager.karma == 0)
     }
 }
