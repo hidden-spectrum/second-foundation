@@ -9,7 +9,7 @@ public struct ColorSemanticsMap<CR: ColorRoleProvider, ACC: AssetCatalogColorPro
     
     // MARK: Internal
     
-    let colorSets: [CR: ColorSet<ACC>]
+    @usableFromInline let colorSets: [CR: ColorSet<ACC>]
     
     // MARK: Lifecycle
     
@@ -43,6 +43,7 @@ public struct ColorSemanticsMap<CR: ColorRoleProvider, ACC: AssetCatalogColorPro
     
     // MARK: Getting Colors
     
+    @inlinable
     public func color(for colorRole: CR) -> Color {
         guard let colorSet = colorSets[colorRole] else {
             assertionFailure("No ColorSet registered for semantic color: \(colorRole)")
@@ -51,6 +52,7 @@ public struct ColorSemanticsMap<CR: ColorRoleProvider, ACC: AssetCatalogColorPro
         return colorSet.base
     }
     
+    @inlinable
     public func color(for colorRole: CR, vibrant: Bool) -> Color {
         guard let colorSet = colorSets[colorRole] else {
             assertionFailure("No ColorSet registered for semantic color: \(colorRole)")

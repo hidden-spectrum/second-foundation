@@ -9,8 +9,8 @@ public struct ColorSet<ACC: AssetCatalogColorProvider>: Hashable, Sendable {
     
     // MARK: Internal
     
-    let base: Color
-    let vibrant: Color?
+    @usableFromInline let base: Color
+    @usableFromInline let vibrant: Color?
     
     // MARK: Lifecycle
     
