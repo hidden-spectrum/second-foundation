@@ -9,48 +9,57 @@ public struct ColorSemanticsMap<CR: ColorRoleProvider, ACC: AssetCatalogColorPro
     
     // MARK: Internal
     
-    let map: [ColorSet<ACC>: [CR]]
+    let colorSets: [CR: ColorSet<ACC>]
     
     // MARK: Lifecycle
     
     public init(_ map: [ColorSet<ACC>: [CR]] = [:]) {
-        self.map = map
+        var colorSets: [CR: ColorSet<ACC>] = [:]
+        for (colorSet, colorRoles) in map {
+            for colorRole in colorRoles {
+                colorSets[colorRole] = colorSet
+            }
+        }
+        self.colorSets = colorSets
+    }
+    
+    init(colorSets: [CR: ColorSet<ACC>]) {
+        self.colorSets = colorSets
     }
     
     // MARK: Registering Colors
     
     public func register(_ colorSet: ColorSet<ACC>, for semanticColors: [CR]) -> Self {
+        var colorSets = self.colorSets
         for semanticColor in semanticColors {
-            guard map.first(where: { $0.value.contains(semanticColor) }) == nil else {
+            guard colorSets[semanticColor] == nil else {
                 assertionFailure("Semantic color already registered: \(semanticColor)")
                 return self
             }
+            colorSets[semanticColor] = colorSet
         }
-        
-        var map = self.map
-        map[colorSet] = semanticColors
-        return .init(map)
+        return .init(colorSets: colorSets)
     }
     
     // MARK: Getting Colors
     
     public func color(for colorRole: CR) -> Color {
-        guard let colorSet = map.first(where: { $0.value.contains(colorRole) }) else {
+        guard let colorSet = colorSets[colorRole] else {
             assertionFailure("No ColorSet registered for semantic color: \(colorRole)")
             return .red
         }
-        return colorSet.key.base
+        return colorSet.base
     }
     
     public func color(for colorRole: CR, vibrant: Bool) -> Color {
-        guard let colorSet = map.first(where: { $0.value.contains(colorRole) }) else {
+        guard let colorSet = colorSets[colorRole] else {
             assertionFailure("No ColorSet registered for semantic color: \(colorRole)")
             return .red
         }
-        guard let vibrantColor = colorSet.key.vibrant else {
+        guard let vibrantColor = colorSet.vibrant else {
             assertionFailure("No vibrant color in ColorSet for semantic color: \(colorRole)")
             return .red
         }
-        return vibrant ? vibrantColor : colorSet.key.base
+        return vibrant ? vibrantColor : colorSet.base
     }
 }

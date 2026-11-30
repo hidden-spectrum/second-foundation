@@ -5,5 +5,5 @@
 import Foundation
 
 
-public protocol ColorRoleProvider: Equatable, Sendable {
+public protocol ColorRoleProvider: Hashable, Sendable {
 }
