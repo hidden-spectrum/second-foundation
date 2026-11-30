@@ -9,21 +9,21 @@ public struct ColorSemanticsMap<CR: ColorRoleProvider, ACC: AssetCatalogColorPro
     
     // MARK: Internal
     
-    @usableFromInline let colorSets: [CR: ColorSet<ACC>]
+    @usableFromInline let colorSets: [ColorSet<ACC>?]
     
     // MARK: Lifecycle
     
     public init(_ map: [ColorSet<ACC>: [CR]] = [:]) {
-        var colorSets: [CR: ColorSet<ACC>] = [:]
+        var colorSets: [ColorSet<ACC>?] = []
         for (colorSet, colorRoles) in map {
             for colorRole in colorRoles {
-                colorSets[colorRole] = colorSet
+                Self.store(colorSet, for: colorRole, in: &colorSets)
             }
         }
         self.colorSets = colorSets
     }
     
-    init(colorSets: [CR: ColorSet<ACC>]) {
+    init(colorSets: [ColorSet<ACC>?]) {
         self.colorSets = colorSets
     }
     
@@ -32,11 +32,11 @@ public struct ColorSemanticsMap<CR: ColorRoleProvider, ACC: AssetCatalogColorPro
     public func register(_ colorSet: ColorSet<ACC>, for semanticColors: [CR]) -> Self {
         var colorSets = self.colorSets
         for semanticColor in semanticColors {
-            guard colorSets[semanticColor] == nil else {
+            guard self.colorSet(for: semanticColor) == nil else {
                 assertionFailure("Semantic color already registered: \(semanticColor)")
                 return self
             }
-            colorSets[semanticColor] = colorSet
+            Self.store(colorSet, for: semanticColor, in: &colorSets)
         }
         return .init(colorSets: colorSets)
     }
@@ -45,7 +45,7 @@ public struct ColorSemanticsMap<CR: ColorRoleProvider, ACC: AssetCatalogColorPro
     
     @inlinable
     public func color(for colorRole: CR) -> Color {
-        guard let colorSet = colorSets[colorRole] else {
+        guard let colorSet = colorSet(for: colorRole) else {
             assertionFailure("No ColorSet registered for semantic color: \(colorRole)")
             return .red
         }
@@ -54,7 +54,7 @@ public struct ColorSemanticsMap<CR: ColorRoleProvider, ACC: AssetCatalogColorPro
     
     @inlinable
     public func color(for colorRole: CR, vibrant: Bool) -> Color {
-        guard let colorSet = colorSets[colorRole] else {
+        guard let colorSet = colorSet(for: colorRole) else {
             assertionFailure("No ColorSet registered for semantic color: \(colorRole)")
             return .red
         }
@@ -63,5 +63,25 @@ public struct ColorSemanticsMap<CR: ColorRoleProvider, ACC: AssetCatalogColorPro
             return .red
         }
         return vibrant ? vibrantColor : colorSet.base
+    }
+    
+    // MARK: Storage
+    
+    @inlinable
+    func colorSet(for colorRole: CR) -> ColorSet<ACC>? {
+        let index = colorRole.rawValue
+        guard colorSets.indices.contains(index) else {
+            return nil
+        }
+        return colorSets[index]
+    }
+    
+    private static func store(_ colorSet: ColorSet<ACC>, for colorRole: CR, in colorSets: inout [ColorSet<ACC>?]) {
+        let index = colorRole.rawValue
+        precondition(index >= 0, "ColorRoleProvider raw values must be non-negative: \(colorRole)")
+        if index >= colorSets.count {
+            colorSets.append(contentsOf: repeatElement(nil, count: index - colorSets.count + 1))
+        }
+        colorSets[index] = colorSet
     }
 }
